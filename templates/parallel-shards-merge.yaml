@@ -1,0 +1,63 @@
+name: parallel-shards-merge
+description: Sharded parallel workstreams on isolated worktrees -> Synthesizer -> Verifier gate
+task_type: Build
+tier: large
+target_spawns: 10
+max_concurrency: 5
+stages:
+  - id: decompose
+    name: Decompose into Independent Shards
+    role: worker
+    workspace: inherit
+    artifact_name: shard_plan
+    prompt: |
+      Decompose the following goal into 3 independent, non-overlapping work slices with explicit file ownership:
+      {goal}
+
+  - id: shard_workers
+    name: Parallel Sharded Execution
+    role: worker
+    depends_on: [decompose]
+    workspace: branch
+    count: 3
+    artifact_name: shard_outputs
+    prompt: |
+      Execute your assigned shard for goal (iteration {iteration}):
+      {goal}
+
+      Shard decomposition plan:
+      {stage_artifact.shard_plan}
+
+      Prior verifier feedback (if any):
+      {stage_artifact.verify}
+
+      Stay strictly inside your slice ownership and report exact changes and local test results.
+
+  - id: integrate
+    name: Synthesize & Integration Checklist
+    role: synthesizer
+    depends_on: [shard_workers]
+    workspace: inherit
+    artifact_name: integration_plan
+    prompt: |
+      Review all parallel shard outputs and produce a unified integration summary and conflict check:
+      {stage_artifact.shard_outputs}
+
+  - id: verify
+    name: End-to-End Verification Gate
+    role: verifier
+    depends_on: [integrate]
+    workspace: inherit
+    artifact_name: verify
+    loop_to: shard_workers
+    loop_condition: not_boxed_correct
+    max_iterations: 2
+    verdict_required: true
+    prompt: |
+      Verify the combined work across all shards for:
+      {goal}
+
+      Integration summary:
+      {stage_artifact.integration_plan}
+
+      Emit `\boxed{Correct}` if everything passes cleanly, or `\boxed{Incorrect}` with concrete failure details.

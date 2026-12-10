@@ -1,0 +1,80 @@
+name: research-synthesize
+description: Parallel multi-angle investigation -> Blackboard Updater -> Synthesizer -> Critic/Verifier gate
+task_type: Artifact
+tier: medium
+target_spawns: 8
+max_concurrency: 4
+stages:
+  - id: scout_arch
+    name: Architecture & Design Recon
+    role: worker
+    workspace: inherit
+    artifact_name: arch_findings
+    prompt: |
+      Investigate the architecture, module boundaries, and core control flow relevant to:
+      {goal}
+      Cite concrete file paths, line numbers, and symbols.
+
+  - id: scout_risks
+    name: Edge Cases, Constraints & Risks Recon
+    role: worker
+    workspace: inherit
+    artifact_name: risk_findings
+    prompt: |
+      Investigate edge cases, failure modes, performance bottlenecks, and external dependencies relevant to:
+      {goal}
+      Cite concrete evidence from files or tools.
+
+  - id: updater
+    name: Consolidate Blackboard
+    role: updater
+    depends_on: [scout_arch, scout_risks]
+    workspace: inherit
+    artifact_name: bb_update
+    prompt: |
+      Consolidate the recon findings into the shared blackboard ({blackboard_path}):
+
+      Architecture findings:
+      {stage_artifact.arch_findings}
+
+      Risk findings:
+      {stage_artifact.risk_findings}
+
+  - id: synthesize
+    name: Synthesize Report
+    role: synthesizer
+    depends_on: [updater]
+    workspace: inherit
+    artifact_name: draft_report
+    prompt: |
+      Synthesize a comprehensive, evidence-backed deliverable for:
+      {goal}
+
+      Iteration: {iteration}
+      Architecture findings:
+      {stage_artifact.arch_findings}
+
+      Risk findings:
+      {stage_artifact.risk_findings}
+
+      Prior critique to resolve (if any):
+      {stage_artifact.critique}
+
+  - id: critique
+    name: Critic & Fact-Check Gate
+    role: critic
+    depends_on: [synthesize]
+    workspace: inherit
+    artifact_name: critique
+    loop_to: synthesize
+    loop_condition: not_boxed_correct
+    max_iterations: 3
+    verdict_required: true
+    prompt: |
+      Fact-check and critique the synthesized deliverable against actual source files and requirements.
+      Goal: {goal}
+
+      Draft report:
+      {stage_artifact.draft_report}
+
+      End with `\boxed{Correct}` if accurate, complete, and well-structured; otherwise `\boxed{Incorrect}` with exact gaps.

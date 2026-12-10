@@ -1,0 +1,106 @@
+name: build-verify-loop
+description: Plan -> Implement (isolated branch worktree) -> Independent Verifier (\boxed{Correct}) + Critic loop
+task_type: Build
+tier: medium
+target_spawns: 6
+max_concurrency: 3
+stages:
+  - id: plan
+    name: Architecture & Implementation Plan
+    role: worker
+    workspace: inherit
+    artifact_name: plan
+    prompt: |
+      Analyze the codebase and produce a crisp implementation plan for the goal:
+      {goal}
+
+      Include target files, interfaces, edge cases, and concrete verification commands.
+      Current blackboard:
+      {blackboard}
+
+  - id: update_bb
+    name: Update Blackboard with Plan
+    role: updater
+    depends_on: [plan]
+    workspace: inherit
+    artifact_name: blackboard_sync
+    prompt: |
+      Update the swarm blackboard ({blackboard_path}) with the canonical plan and acceptance criteria from stage `plan`:
+
+      {stage_artifact.plan}
+
+  - id: implement
+    name: Implement Changes
+    role: worker
+    depends_on: [update_bb]
+    workspace: branch
+    artifact_name: implementation
+    prompt: |
+      Implement the goal (iteration {iteration}) following the plan below:
+      Goal: {goal}
+
+      Plan:
+      {stage_artifact.plan}
+
+      If this is a retry iteration, address ALL feedback from previous verification and critique:
+      Verifier feedback:
+      {stage_artifact.verify}
+
+      Critic feedback:
+      {stage_artifact.critic}
+
+      Make clean, minimal, well-tested changes and report exact files changed and test outputs.
+
+  - id: verify
+    name: Independent Verification
+    role: verifier
+    depends_on: [implement]
+    workspace: inherit
+    artifact_name: verify
+    loop_to: implement
+    loop_condition: not_boxed_correct
+    max_iterations: 3
+    verdict_required: true
+    prompt: |
+      Independently verify the implementation from iteration {iteration}.
+      Goal: {goal}
+      Implementation summary:
+      {stage_artifact.implementation}
+
+      Inspect the modified files/worktree and run actual build/test commands.
+      End with `\boxed{Correct}` if every acceptance criterion passes, or `\boxed{Incorrect}` with exact failing checks.
+
+  - id: critic
+    name: Adversarial Code Review
+    role: critic
+    depends_on: [verify]
+    workspace: inherit
+    artifact_name: critic
+    loop_to: implement
+    loop_condition: not_boxed_correct
+    max_iterations: 2
+    verdict_required: true
+    prompt: |
+      Adversarially review the verified implementation for bugs, race conditions, security issues, and regressions.
+      Goal: {goal}
+      Implementation:
+      {stage_artifact.implementation}
+      Verifier report:
+      {stage_artifact.verify}
+
+      End with `\boxed{Correct}` if production-ready, or `\boxed{Incorrect}` with prioritized actionable fixes.
+
+  - id: synthesize
+    name: Final Delivery Summary
+    role: synthesizer
+    depends_on: [critic]
+    workspace: inherit
+    artifact_name: final_report
+    prompt: |
+      Produce the final delivery summary for:
+      {goal}
+
+      Include files changed, verification evidence, critic findings addressed, and any remaining caveats.
+      Implementation: {stage_artifact.implementation}
+      Verification: {stage_artifact.verify}
+      Critic: {stage_artifact.critic}
